@@ -5,7 +5,7 @@ TUC LEAD PIPELINE TRACKER — DEVELOPER INSTRUCTIONS
 Read this entire block before making ANY changes to this file.
 Applies to every AI assistant and human editor.
 ================================================================
-VERSION:  v5.85
+VERSION:  v5.86
 OWNER:    Kiyoshi Sasaki / The Upper Cabinet Ltd.
 HOSTED:   https://yoshi3k.github.io/Lead-Pipeline-TUC/pl-7742.html  (GitHub Pages, repo yoshi3k/Lead-Pipeline-TUC; moved off WordPress in v5.85)
 SUPABASE: https://uvzgmtcuvalhforgldqd.supabase.co
@@ -56,7 +56,8 @@ Every time you add a new field, you MUST update ALL of these:
   Supabase: fields are inside data:{} JSON so auto-included.
   Just confirm the field is not stripped before persist() is called.
 
-CURRENT LEAD FIELDS (as of v5.85)
+CURRENT LEAD FIELDS (as of v5.86)
+  v5.86: All tab resets Pipeline Period to All Time; open-stage lists ignore the period filter to match their all-time tiles. Closed-stage reporting retains the selected period.
   v5.85: Hosting moved to GitHub Pages (repo yoshi3k/Lead-Pipeline-TUC); deploy = commit to main. Sign-out no longer touches other dashboards' old login flags (they share github.io browser storage). No other code changes from v5.84.
   v5.84: Real sign-in (Supabase Auth, email + password) replaces the old password check; every Supabase call carries the signed-in token and refreshes it automatically; 'Keep me signed in' lasts 60 days of use; Backup menu has Sign out this device / all devices. An empty answer from the cloud no longer replaces this device's leads. Tables are NOT locked by this version — that is a separate step after sign-in is confirmed working.
   v5.83: Edited message templates and edited Help scripts now also save to Supabase (table pl_user_files, ids 'templates' and 'help_edits') and sync on startup, and are part of Full Backup / Restore. 282 stray settings-copy rows in the leads table were soft-deleted (data fix, not code).
@@ -709,7 +710,7 @@ function authSignOut(all) {
 
 <header>
   <div>
-    <h1 onclick="resetToHome()" style="cursor:pointer" title="Back to home">Lead Pipeline Tracker <span style="font-size:18px;font-weight:400;color:#555">v5.85</span></h1>
+    <h1 onclick="resetToHome()" style="cursor:pointer" title="Back to home">Lead Pipeline Tracker <span style="font-size:18px;font-weight:400;color:#555">v5.86</span></h1>
     <div class="subtitle">The Upper Cabinet LTD</div>
   </div>
   <div id="dataStamps" style="text-align:right;line-height:1.8"></div>
@@ -2913,6 +2914,11 @@ function renderPipeline() {
 
 function setFilter(f, noScroll) {
   activeFilter = f;
+  if (f === 'all') {
+    syncPipelinePeriod('all');
+    // A direct All-tab click clears any remaining search or source drill-down.
+    if (!noScroll) { sourceFilterOverride = null; var allSearch = document.getElementById('searchBar'); if (allSearch) allSearch.value = ''; }
+  }
   if (f !== 'all') { sourceFilterOverride = null; var sb = document.getElementById('searchBar'); if(sb) sb.value=''; }
   // Auto-sort by most relevant date descending when switching to closed stages
   var dateSorts = {
@@ -3009,10 +3015,10 @@ function renderTable() {
     filtered = search ? leads.slice() : getPipelineLeads(leads.slice(), false);
   }
 
-  // Apply pipeline period to stage-based filters (not year tabs, not history/spam)
-  var periodExempt = ['year_2026','year_2025','year_2024','history','spam','leads_week','quotes_week'];
+  // Active-stage tiles count all-time leads, so their lists must do the same.
+  var periodExempt = PIPELINE_STAGES.map(function(st){ return st.id; }).concat(['warm','pending','outreach','urgent','year_2026','year_2025','year_2024','history','spam','leads_week','quotes_week']);
   // While searching, look across ALL time so older leads are never hidden by the period dropdown.
-  if (periodExempt.indexOf(activeFilter) < 0 && !search) {
+  if (periodExempt.indexOf(activeFilter) < 0 && !search && activeFilter !== 'all') {
     filtered = getPipelineLeads(filtered, false);
   }
 
@@ -7715,11 +7721,15 @@ function switchView(view) {
 
 
 
-function setPipelinePeriod(val) {
+function syncPipelinePeriod(val) {
   pipelinePeriod = val;
   document.querySelectorAll('#pipelinePeriodBtns .ap-btn').forEach(function(b){ b.classList.remove('ap-active'); });
   var btn = document.getElementById('pp_'+val);
   if (btn) btn.classList.add('ap-active');
+}
+
+function setPipelinePeriod(val) {
+  syncPipelinePeriod(val);
   renderPipeline();
   renderTable();
   renderTasks();
