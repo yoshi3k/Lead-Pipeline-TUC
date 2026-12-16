@@ -5,7 +5,7 @@ TUC LEAD PIPELINE TRACKER — DEVELOPER INSTRUCTIONS
 Read this entire block before making ANY changes to this file.
 Applies to every AI assistant and human editor.
 ================================================================
-VERSION:  v5.86
+VERSION:  v5.87
 OWNER:    Kiyoshi Sasaki / The Upper Cabinet Ltd.
 HOSTED:   https://yoshi3k.github.io/Lead-Pipeline-TUC/pl-7742.html  (GitHub Pages, repo yoshi3k/Lead-Pipeline-TUC; moved off WordPress in v5.85)
 SUPABASE: https://uvzgmtcuvalhforgldqd.supabase.co
@@ -56,7 +56,8 @@ Every time you add a new field, you MUST update ALL of these:
   Supabase: fields are inside data:{} JSON so auto-included.
   Just confirm the field is not stripped before persist() is called.
 
-CURRENT LEAD FIELDS (as of v5.86)
+CURRENT LEAD FIELDS (as of v5.87)
+  v5.87: Orange "new version — tap to update" bar (same as ti-7742). On open and on returning to the app it reads the VERSION line at the top of the live GitHub file and offers a one-tap reload if it is newer; never reloads by itself. The header version is now filled in from that same VERSION line, so bump ONLY the VERSION line (and add a changelog line) when shipping.
   v5.86: All tab resets Pipeline Period to All Time; open-stage lists ignore the period filter to match their all-time tiles. Closed-stage reporting retains the selected period.
   v5.85: Hosting moved to GitHub Pages (repo yoshi3k/Lead-Pipeline-TUC); deploy = commit to main. Sign-out no longer touches other dashboards' old login flags (they share github.io browser storage). No other code changes from v5.84.
   v5.84: Real sign-in (Supabase Auth, email + password) replaces the old password check; every Supabase call carries the signed-in token and refreshes it automatically; 'Keep me signed in' lasts 60 days of use; Backup menu has Sign out this device / all devices. An empty answer from the cloud no longer replaces this device's leads. Tables are NOT locked by this version — that is a separate step after sign-in is confirmed working.
@@ -710,7 +711,7 @@ function authSignOut(all) {
 
 <header>
   <div>
-    <h1 onclick="resetToHome()" style="cursor:pointer" title="Back to home">Lead Pipeline Tracker <span style="font-size:18px;font-weight:400;color:#555">v5.86</span></h1>
+    <h1 onclick="resetToHome()" style="cursor:pointer" title="Back to home">Lead Pipeline Tracker <span id="appVerLabel" style="font-size:18px;font-weight:400;color:#555">v5.87</span></h1>
     <div class="subtitle">The Upper Cabinet LTD</div>
   </div>
   <div id="dataStamps" style="text-align:right;line-height:1.8"></div>
@@ -8693,6 +8694,78 @@ function deleteHelpBlock(btn) {
     btn.closest('.help-block, .script-block').remove();
   }
 }
+
+// ── UPDATE CHECK (v5.87, same pattern as ti-7742) ──────────────────────────────
+// The iPhone home-screen app keeps its own saved copy of this page and doesn't
+// reliably fetch a new one after a push. On open and on returning to the app,
+// fetch the top of the live file (skipping every cache), read its VERSION line,
+// and offer a one-tap reload if it's newer. A bar, never an automatic reload,
+// so it can't interrupt an edit. Only runs on the GitHub copy.
+var PL_VER_RE = /VERSION:\s*v(\d+(?:\.\d+)+)/;
+function plOwnVersion() {
+  try {
+    for (var i = 0; i < document.childNodes.length; i++) {
+      var n = document.childNodes[i];
+      if (n.nodeType === 8) { var m = PL_VER_RE.exec(n.nodeValue || ''); if (m) return m[1]; }
+    }
+  } catch(e) {}
+  return '';
+}
+var APP_VER = plOwnVersion() || '5.87';
+var PL_UPDATE_MIN_MS = 10 * 60 * 1000;
+var _plLastUpdateCheck = 0;
+function plVerIsNewer(a, b) {
+  var pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+  for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+    var x = pa[i] || 0, y = pb[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+function plCheckForUpdate(force) {
+  try {
+    if (location.hostname !== 'yoshi3k.github.io') return;
+    if (document.getElementById('update-bar')) return;
+    var now = Date.now();
+    if (!force && now - _plLastUpdateCheck < PL_UPDATE_MIN_MS) return;
+    _plLastUpdateCheck = now;
+    // Only the first few KB: the VERSION line is near the top. If the server
+    // ignores Range we just get the whole file, which still works.
+    fetch(location.pathname + '?check=' + now, { cache: 'no-store', headers: { 'Range': 'bytes=0-4095' } })
+      .then(function(r){ if (!r.ok && r.status !== 206) return ''; return r.text(); })
+      .then(function(head){
+        var m = PL_VER_RE.exec(head || '');
+        if (m && plVerIsNewer(m[1], APP_VER)) plShowUpdateBar(m[1]);
+      })
+      .catch(function(){ /* offline or blocked: try again next time */ });
+  } catch(e) {}
+}
+function plShowUpdateBar(live) {
+  if (document.getElementById('update-bar')) return;
+  var bar = document.createElement('div');
+  bar.id = 'update-bar';
+  bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;display:flex;align-items:center;gap:10px;'
+    + 'padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:#f5a623;color:#0f0f0f;'
+    + 'font-size:13px;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,0.5);cursor:pointer;';
+  bar.innerHTML = '<span style="flex:1;">v' + esc(live) + ' is out — tap to update</span>'
+    + '<span id="update-bar-x" style="padding:2px 8px;font-size:16px;line-height:1;">✕</span>';
+  bar.onclick = function(ev) {
+    if (ev.target && ev.target.id === 'update-bar-x') { bar.remove(); return; }
+    // Save anything mid-way first. A lead form that is open may hold unsaved typing.
+    try { if (window._detailId && typeof commitPendingNote === 'function') commitPendingNote(window._detailId); } catch(e) {}
+    var openModal = document.querySelector('.modal.active');
+    if (openModal && !confirm('A window is still open. Anything not saved in it will be lost. Update now?')) return;
+    // A new query string is a new address to the phone's cache, so this can't
+    // come back with the old saved copy. Leads stay in this device's storage and the cloud.
+    location.replace(location.pathname + '?v=' + encodeURIComponent(live));
+  };
+  document.body.appendChild(bar);
+}
+document.addEventListener('DOMContentLoaded', function(){
+  var lbl = document.getElementById('appVerLabel'); if (lbl && APP_VER) lbl.textContent = 'v' + APP_VER;
+  setTimeout(function(){ plCheckForUpdate(true); }, 3000);
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) plCheckForUpdate(false); });
+});
 
 // ── INIT ─────────────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', function(){
